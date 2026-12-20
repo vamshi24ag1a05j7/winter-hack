@@ -1,0 +1,193 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: Blanket Run - Winter Donation Management
+
+Parameters:
+  FrontendUrl:
+    Type: String
+    Default: http://localhost:4200
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 30
+    MemorySize: 256
+    Architectures:
+      - x86_64
+
+Resources:
+
+  BlanketRunTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BlanketRun
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  
+  BlanketRunApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: BlanketRunApi
+      StageName: prod
+
+      Cors:
+        AllowMethods: "'GET,POST,PUT,PATCH,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: !Sub "'${FrontendUrl}'"
+
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        AddDefaultAuthorizerToCorsPreflight: false
+
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt BlanketRunUserPool.Arn
+            Identity:
+              Header: Authorization
+
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${FrontendUrl}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${FrontendUrl}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+
+
+  BlanketRunFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: BlanketRunFunction
+      CodeUri: package/
+      Handler: app.main.handler
+
+      Environment:
+        Variables:
+          APP_NAME: Blanket Run
+          APP_ENV: production
+          DYNAMODB_TABLE: !Ref BlanketRunTable
+          FRONTEND_URL: !Ref FrontendUrl
+
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BlanketRunTable
+
+      Events:
+        RootApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /
+            Method: ANY
+
+        ProxyApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /{proxy+}
+            Method: ANY
+
+  BlanketRunLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/BlanketRunFunction
+      RetentionInDays: 7
+
+  BlanketRunUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: BlanketRunUserPool
+      UserPoolTier: LITE
+
+      UsernameAttributes:
+        - email
+
+      AutoVerifiedAttributes:
+        - email
+
+      UsernameConfiguration:
+        CaseSensitive: false
+
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 7
+
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+  BlanketRunUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: BlanketRunAngularClient
+      UserPoolId: !Ref BlanketRunUserPool
+
+      GenerateSecret: false
+
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+      PreventUserExistenceErrors: ENABLED
+
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 7
+
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+Outputs:
+
+  ApiUrl:
+    Description: Blanket Run API endpoint
+    Value: !Sub https://${BlanketRunApi}.execute-api.${AWS::Region}.amazonaws.com/prod
+
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref BlanketRunFunction
+
+  DynamoDBTableName:
+    Description: DynamoDB table name
+    Value: !Ref BlanketRunTable
+
+  UserPoolId:
+    Description: Blanket Run Cognito User Pool ID
+    Value: !Ref BlanketRunUserPool
+
+  UserPoolClientId:
+    Description: Blanket Run Cognito App Client ID
+    Value: !Ref BlanketRunUserPoolClient
+
+  UserPoolArn:
+    Description: Blanket Run Cognito User Pool ARN
+    Value: !GetAtt BlanketRunUserPool.Arn

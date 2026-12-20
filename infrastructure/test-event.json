@@ -1,0 +1,17 @@
+
+{
+  "resource": "/{proxy+}",
+  "path": "/api/inventory",
+  "httpMethod": "GET",
+  "headers": {},
+  "multiValueHeaders": {},
+  "queryStringParameters": null,
+  "requestContext": {
+    "stage": "prod",
+    "identity": {
+      "sourceIp": "127.0.0.1"
+    }
+  },
+  "body": null,
+  "isBase64Encoded": false
+}
